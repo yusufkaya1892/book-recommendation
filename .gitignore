@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+
+# Ortam değişkenleri (API anahtarları)
+.env
+
+# Veritabanı
+books.db
+
+# IDE
+.vscode/
+.idea/
