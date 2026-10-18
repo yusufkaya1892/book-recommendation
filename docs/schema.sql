@@ -12,6 +12,11 @@ CREATE TABLE IF NOT EXISTS books (
     genre       TEXT,
     description TEXT,
     cover_url   TEXT,
+    isbn        TEXT COLLATE NOCASE,
+    published_year INTEGER CHECK (published_year BETWEEN 1 AND 9999),
+    publisher   TEXT,
+    cover_url_small TEXT,
+    cover_url_medium TEXT,
     created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -51,3 +56,8 @@ CREATE TABLE IF NOT EXISTS llm_analysis (
 -- Sik kullanilan sorgular icin index'ler
 CREATE INDEX IF NOT EXISTS idx_history_user ON reading_history(user_id);
 CREATE INDEX IF NOT EXISTS idx_history_book ON reading_history(book_id);
+-- ISBN metindir: bastaki sifirlar korunur. Elle eklenen kitaplarda NULL olabilir.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_books_isbn ON books(isbn);
+CREATE INDEX IF NOT EXISTS idx_books_title ON books(title COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_books_author ON books(author COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_books_genre ON books(genre);
