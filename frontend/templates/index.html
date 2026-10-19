@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block title %}Ana Sayfa &mdash; Kitap Öneri Sistemi{% endblock %}
+
+{% block content %}
+    <section class="hero">
+        <h1>Kitaplığını Oluştur, Yapay Zeka Sıradaki Okumanı Bulsun</h1>
+        <p>Okuduğun ve beğendiğin kitapları işaretle; LLM bunların temalarını ve karakterlerini analiz edip sana özel öneriler üretsin.</p>
+    </section>
+
+    <section class="arama-kutusu">
+        <input type="text" id="arama-input" placeholder="Kitap veya yazar ara...">
+    </section>
+
+    <!-- BÖLÜM 1: Kullanıcının kendi kitaplığı / tercihleri -->
+    <section class="kitaplik-bolumu">
+        <h2>Kitaplığım</h2>
+        <p class="bolum-aciklama">Okuduğun veya beğendiğin kitapları işaretle &mdash; öneri motoru bunlara bakacak.</p>
+        <div id="kitap-listesi" class="kitap-grid">
+            <p class="yukleniyor">Kitaplar yükleniyor...</p>
+        </div>
+    </section>
+
+    <!-- BÖLÜM 2: LLM'in ürettiği, gerekçeli öneriler -->
+    <section class="oneri-bolumu">
+        <h2>Senin İçin Akıllı Öneriler</h2>
+        <p class="bolum-aciklama">Kitaplığındaki seçimlere göre yapay zekanın ürettiği öneriler.</p>
+        <div id="oneri-listesi" class="kitap-grid">
+            <p class="yukleniyor">Kitaplığına kitap işaretledikçe öneriler burada görünecek...</p>
+        </div>
+    </section>
+{% endblock %}

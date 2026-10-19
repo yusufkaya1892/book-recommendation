@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block title %}Kitap Detayı{% endblock %}
+
+{% block content %}
+    <div id="kitap-detay-kapsayici" class="kitap-detay">
+        <p class="yukleniyor">Kitap bilgisi yükleniyor...</p>
+    </div>
+
+    <section class="analiz-bolumu">
+        <h2>Tema ve Karakter Analizi</h2>
+        <div id="llm-analiz-kapsayici">
+            <p class="yukleniyor">Analiz isteniyor, birkaç saniye sürebilir...</p>
+        </div>
+    </section>
+
+    <section>
+        <h2>Benzer Kitaplar</h2>
+        <div id="benzer-kitaplar" class="kitap-grid">
+            <!-- Öneri motoru hazır olunca buraya dolacak -->
+        </div>
+    </section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Bu sayfaya özel JS burada ya da static/js/kitap-detay.js içinde olacak
+    // Örn: URL'den kitap id'sini okuyup fetch('/kitap-analiz/' + id) çağırmak
+</script>
+{% endblock %}
