@@ -212,3 +212,29 @@ a.kitap-karti {
     background: #2c2a4a;
     color: white;
 }
+
+/* Detay sayfasındaki kapağı sınırla */
+.kitap-detay > .kitap-kapak {
+    width: 180px;
+    height: 260px;
+    aspect-ratio: auto;
+    margin: 20px 0;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.kitap-detay > .kitap-kapak img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.kitap-detay > .kitap-kapak .kapak-yedek {
+    font-size: 64px;
+}
+
+.analiz-bolumu {
+    margin-top: 24px;
+}

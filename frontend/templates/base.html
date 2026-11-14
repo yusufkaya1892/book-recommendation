@@ -17,10 +17,17 @@
     </header>
 
     <main class="content">
-        {% block content %}
-        <!-- Her sayfa kendi içeriğini buraya yazacak -->
-        {% endblock %}
-    </main>
+    <section class="kullanici-secimi">
+        <label for="kullanici-sec">Kullanıcı:</label>
+        <select id="kullanici-sec" disabled>
+            <option value="">Kullanıcılar yükleniyor...</option>
+        </select>
+        <p id="kullanici-durum" role="status"></p>
+    </section>
+
+    {% block content %}
+    {% endblock %}
+</main>
 
     <footer class="site-footer">
         <p>CEN317 Engineering Design &mdash; Online Book Recommendation</p>

@@ -29,4 +29,40 @@
             <p class="yukleniyor">Kitaplığına kitap işaretledikçe öneriler burada görünecek...</p>
         </div>
     </section>
+
+    <section class="kitaplik-bolumu">
+    <h2>Yeni Kitap Ekle</h2>
+
+    <form id="kitap-ekle-form">
+        <p>
+            <label for="yeni-baslik">Kitap adı *</label><br>
+            <input id="yeni-baslik" type="text" required>
+        </p>
+
+        <p>
+            <label for="yeni-yazar">Yazar *</label><br>
+            <input id="yeni-yazar" type="text" required>
+        </p>
+
+        <p>
+            <label for="yeni-tur">Tür</label><br>
+            <input id="yeni-tur" type="text">
+        </p>
+
+        <p>
+            <label for="yeni-yil">Yayın yılı</label><br>
+            <input id="yeni-yil" type="number"
+                   min="1" max="9999" step="1">
+        </p>
+
+        <p>
+            <label for="yeni-aciklama">Açıklama</label><br>
+            <textarea id="yeni-aciklama" rows="4"></textarea>
+        </p>
+
+        <button type="submit">Kitabı Kaydet</button>
+        <p id="kitap-ekle-durum" role="status" aria-live="polite"></p>
+    </form>
+</section>
+
 {% endblock %}
