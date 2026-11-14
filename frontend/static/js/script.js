@@ -22,7 +22,7 @@ async function api(yol, secenekler) {
 }
 
 
-// ---- Kapak görseli: yoksa ya da yüklenemezse baş harfli kutu göster ----
+// ---- Kapak görseli: yoksa baş harfli kutu göster ----
 function kapakOlustur(kitap) {
     const kutu = document.createElement("div");
     kutu.className = "kitap-kapak";
@@ -32,27 +32,55 @@ function kapakOlustur(kitap) {
     yedek.textContent = (kitap.title || "?").charAt(0).toUpperCase();
     kutu.appendChild(yedek);
 
-    const adres = kitap.cover_url_medium || kitap.cover_url;
-    if (adres) {
-        const img = document.createElement("img");
-        img.alt = "";
-        img.loading = "lazy";
-        img.addEventListener("load", () => {
-            // Amazon, kapağı olmayan kitaplara 1 piksellik boş görsel döndürüyor
-            if (img.naturalWidth > 1) {
-                yedek.remove();
-                kutu.appendChild(img);
-            }
-        });
-        img.src = adres;   // hata olursa yedek kutu zaten ekranda kalır
+    const adresler = [...new Set([
+        kitap.cover_url_medium,
+        kitap.cover_url,
+        kitap.cover_url_small
+    ].filter(adres =>
+        typeof adres === "string"
+    ).map(adres => adres.trim()).filter(adres =>
+        adres.startsWith("http://") ||
+        adres.startsWith("https://")
+    ))];
+
+    if (!adresler.length) return kutu;
+
+    const img = document.createElement("img");
+    img.alt = (kitap.title || "Kitap") + " kapağı";
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.style.visibility = "hidden";
+    kutu.appendChild(img);
+
+    let sira = 0;
+
+    function sonrakiAdresiDene() {
+        if (sira >= adresler.length) {
+            img.remove();
+            return;
+        }
+
+        img.src = adresler[sira++];
     }
+
+    img.addEventListener("load", () => {
+        if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
+            sonrakiAdresiDene();
+            return;
+        }
+
+        yedek.remove();
+        img.style.visibility = "visible";
+    });
+
+    img.addEventListener("error", sonrakiAdresiDene);
+
+    sonrakiAdresiDene();
     return kutu;
 }
 
 
 // ---- Tek bir kitap kartı ----
-// Veriyi innerHTML ile değil textContent ile yazıyoruz: kitap adlarındaki
-// <, >, " gibi karakterler sayfayı bozmasın diye.
 function kartOlustur(kitap) {
     const kart = document.createElement("a");
     kart.className = "kitap-karti";
@@ -68,13 +96,17 @@ function kartOlustur(kitap) {
     yazar.textContent = kitap.author;
     kart.appendChild(yazar);
 
-    const detay = [kitap.genre, kitap.published_year].filter(Boolean).join(" · ");
+    const detay = [kitap.genre, kitap.published_year]
+        .filter(Boolean)
+        .join(" · ");
+
     if (detay) {
         const d = document.createElement("p");
         d.className = "kitap-detay-satir";
         d.textContent = detay;
         kart.appendChild(d);
     }
+
     return kart;
 }
 
