@@ -1,123 +1,142 @@
 // ============================================================
-// GEÇİCİ SAHTE VERİ
-// Backend/LLM API hazır olduğunda:
-//  - KITAPLAR  -> fetch('/kitaplar')
-//  - ONERILER  -> fetch('/oneri/<kullanici_id>')  (LLM analizinden gelecek)
+// Backend adresi. Backend 5000 portunda, bu site 5001 portunda çalışır.
+// (Backend'de CORS açık olduğu için farklı porttan istek atılabilir.)
 // ============================================================
-let KITAPLAR = [
-    { id: 1, baslik: "1984", yazar: "George Orwell", tur: "Distopya", okundu: false },
-    { id: 2, baslik: "Suç ve Ceza", yazar: "Fyodor Dostoyevski", tur: "Klasik", okundu: false },
-    { id: 3, baslik: "Dune", yazar: "Frank Herbert", tur: "Bilim Kurgu", okundu: false },
-    { id: 4, baslik: "Simyacı", yazar: "Paulo Coelho", tur: "Felsefi Roman", okundu: false },
-];
+const API = "http://127.0.0.1:5000";
+const SAYFA_BOYUTU = 24;   // "Daha fazla göster" her tıklamada kaç kitap ekler
 
-// Gerçek sistemde bu dizi, KITAPLAR içindeki "okundu: true" olanların
-// LLM analizine göre backend'den dönecek. Şimdilik sabit örnek.
-const SAHTE_ONERILER = [
-    {
-        id: 5, baslik: "Körlük", yazar: "José Saramago",
-        neden: "Distopik atmosferi ve toplumsal çöküş temasıyla okuduğun '1984' ile örtüşüyor."
-    },
-    {
-        id: 6, baslik: "Yabancı", yazar: "Albert Camus",
-        neden: "Ana karakterin içsel sorgulamaları, '1984'teki bireysel direniş temasına yakın."
-    },
-];
+let TUM_KITAPLAR = [];     // backend'den gelen tüm kitaplar
+let GORUNEN = [];          // aramaya göre süzülmüş liste
+let GOSTERILEN_SAYI = 0;   // ekranda şu an kaç kitap var
 
-// ---- Kitaplık kartlarını basar, her karta "Okudum" butonu ekler ----
-function kitaplariGoster(kitaplar, kapsayiciId) {
-    const kapsayici = document.querySelector("#" + kapsayiciId);
-    if (!kapsayici) return;
 
-    if (!kitaplar || kitaplar.length === 0) {
-        kapsayici.innerHTML = '<p class="yukleniyor">Gösterilecek kitap bulunamadı.</p>';
-        return;
+// ---- Backend'e istek atan yardımcı fonksiyon ----
+// Backend her cevabı { success, data, ... } olarak sarıyor. Hata olursa fırlatır.
+async function api(yol, secenekler) {
+    const cevap = await fetch(API + yol, secenekler);
+    const json = await cevap.json();
+    if (!cevap.ok || json.success === false) {
+        throw new Error(json.error || "Sunucu hatası (" + cevap.status + ")");
     }
+    return json;
+}
 
-    kapsayici.innerHTML = "";
 
-    kitaplar.forEach(kitap => {
-        const kart = document.createElement("div");
-        kart.className = "kitap-karti" + (kitap.okundu ? " okundu" : "");
-        kart.innerHTML = `
-            <h3>${kitap.baslik}</h3>
-            <p>${kitap.yazar}</p>
-            <p><em>${kitap.tur}</em></p>
-            <button class="okudum-btn" data-id="${kitap.id}">
-                ${kitap.okundu ? "✓ Kitaplığımda" : "+ Okudum / Beğendim"}
-            </button>
-        `;
-        kapsayici.appendChild(kart);
-    });
+// ---- Kapak görseli: yoksa ya da yüklenemezse baş harfli kutu göster ----
+function kapakOlustur(kitap) {
+    const kutu = document.createElement("div");
+    kutu.className = "kitap-kapak";
 
-    // Butonlara tıklama olayını bağla
-    kapsayici.querySelectorAll(".okudum-btn").forEach(btn => {
-        btn.addEventListener("click", () => {
-            const id = Number(btn.dataset.id);
-            const kitap = KITAPLAR.find(k => k.id === id);
-            kitap.okundu = !kitap.okundu;
-            kitaplariGoster(KITAPLAR, "kitap-listesi");
-            oneriKartlariniGoster(); // kitaplık değişince önerileri de güncelle
+    const yedek = document.createElement("span");
+    yedek.className = "kapak-yedek";
+    yedek.textContent = (kitap.title || "?").charAt(0).toUpperCase();
+    kutu.appendChild(yedek);
+
+    const adres = kitap.cover_url_medium || kitap.cover_url;
+    if (adres) {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.loading = "lazy";
+        img.addEventListener("load", () => {
+            // Amazon, kapağı olmayan kitaplara 1 piksellik boş görsel döndürüyor
+            if (img.naturalWidth > 1) {
+                yedek.remove();
+                kutu.appendChild(img);
+            }
         });
-    });
+        img.src = adres;   // hata olursa yedek kutu zaten ekranda kalır
+    }
+    return kutu;
 }
 
-// ---- LLM önerilerini, gerekçesiyle birlikte basar ----
-function oneriKartlariniGoster() {
-    const kapsayici = document.querySelector("#oneri-listesi");
-    if (!kapsayici) return;
 
-    const okunanlar = KITAPLAR.filter(k => k.okundu);
+// ---- Tek bir kitap kartı ----
+// Veriyi innerHTML ile değil textContent ile yazıyoruz: kitap adlarındaki
+// <, >, " gibi karakterler sayfayı bozmasın diye.
+function kartOlustur(kitap) {
+    const kart = document.createElement("a");
+    kart.className = "kitap-karti";
+    kart.href = "/kitap/" + kitap.id;
 
-    if (okunanlar.length === 0) {
-        kapsayici.innerHTML = '<p class="yukleniyor">Kitaplığına kitap işaretledikçe öneriler burada görünecek...</p>';
-        return;
+    kart.appendChild(kapakOlustur(kitap));
+
+    const baslik = document.createElement("h3");
+    baslik.textContent = kitap.title;
+    kart.appendChild(baslik);
+
+    const yazar = document.createElement("p");
+    yazar.textContent = kitap.author;
+    kart.appendChild(yazar);
+
+    const detay = [kitap.genre, kitap.published_year].filter(Boolean).join(" · ");
+    if (detay) {
+        const d = document.createElement("p");
+        d.className = "kitap-detay-satir";
+        d.textContent = detay;
+        kart.appendChild(d);
+    }
+    return kart;
+}
+
+
+// ---- Listeyi ekrana basar (SAYFA_BOYUTU kadar, devamı butonla) ----
+function listeyiCiz() {
+    const kapsayici = document.querySelector("#kitap-listesi");
+    kapsayici.innerHTML = "";
+
+    if (GORUNEN.length === 0) {
+        kapsayici.innerHTML = '<p class="yukleniyor">Aramana uyan kitap bulunamadı.</p>';
+    } else {
+        GORUNEN.slice(0, GOSTERILEN_SAYI).forEach(k => kapsayici.appendChild(kartOlustur(k)));
     }
 
-    kapsayici.innerHTML = "";
-    SAHTE_ONERILER.forEach(oneri => {
-        const kart = document.createElement("div");
-        kart.className = "kitap-karti oneri-karti";
-        kart.innerHTML = `
-            <h3>${oneri.baslik}</h3>
-            <p>${oneri.yazar}</p>
-            <p class="llm-gerekce">🤖 ${oneri.neden}</p>
-        `;
-        kapsayici.appendChild(kart);
-    });
+    // "Daha fazla göster" butonu
+    let buton = document.querySelector("#daha-fazla-btn");
+    if (!buton) {
+        buton = document.createElement("button");
+        buton.id = "daha-fazla-btn";
+        buton.className = "daha-fazla-btn";
+        buton.addEventListener("click", () => {
+            GOSTERILEN_SAYI += SAYFA_BOYUTU;
+            listeyiCiz();
+        });
+        kapsayici.after(buton);
+    }
+    const kalan = GORUNEN.length - GOSTERILEN_SAYI;
+    buton.hidden = kalan <= 0;
+    buton.textContent = "Daha fazla göster (" + kalan + " kitap daha)";
 }
 
-// ---- Arama kutusu ----
+
+// ---- Arama kutusu: başlık veya yazarda arar ----
 function aramayiBagla() {
     const input = document.querySelector("#arama-input");
-    if (!input) return;
-
     input.addEventListener("input", () => {
-        const sorgu = input.value.toLocaleLowerCase("tr");
-        const sonuc = KITAPLAR.filter(k =>
-            k.baslik.toLocaleLowerCase("tr").includes(sorgu) ||
-            k.yazar.toLocaleLowerCase("tr").includes(sorgu)
+        const sorgu = input.value.trim().toLocaleLowerCase("tr");
+        GORUNEN = TUM_KITAPLAR.filter(k =>
+            (k.title || "").toLocaleLowerCase("tr").includes(sorgu) ||
+            (k.author || "").toLocaleLowerCase("tr").includes(sorgu)
         );
-        kitaplariGoster(sonuc, "kitap-listesi");
+        GOSTERILEN_SAYI = SAYFA_BOYUTU;
+        listeyiCiz();
     });
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-    if (document.querySelector("#kitap-listesi")) {
-        kitaplariGoster(KITAPLAR, "kitap-listesi");
-        oneriKartlariniGoster();
-        aramayiBagla();
-    }
 
-    // Backend + LLM API hazır olunca DOMContentLoaded içi şuna dönüşecek:
-    //
-    // fetch('/kitaplar').then(r => r.json()).then(data => {
-    //     KITAPLAR = data;
-    //     kitaplariGoster(KITAPLAR, "kitap-listesi");
-    // });
-    //
-    // fetch('/oneri/' + kullaniciId).then(r => r.json()).then(data => {
-    //     // data her kitap için { baslik, yazar, neden } içerecek
-    //     ...oneriKartlariniGoster() mantığı burada data ile çalışacak
-    // });
+// ---- Sayfa açılınca ----
+document.addEventListener("DOMContentLoaded", async () => {
+    if (!document.querySelector("#kitap-listesi")) return;   // ana sayfa değilse çık
+
+    try {
+        const sonuc = await api("/books");
+        TUM_KITAPLAR = sonuc.data;
+        GORUNEN = TUM_KITAPLAR;
+        GOSTERILEN_SAYI = SAYFA_BOYUTU;
+        listeyiCiz();
+        aramayiBagla();
+    } catch (hata) {
+        document.querySelector("#kitap-listesi").innerHTML =
+            '<p class="yukleniyor">Kitaplar yüklenemedi. Backend çalışıyor mu? (' + API + ')</p>';
+        console.error(hata);
+    }
 });
