@@ -19,7 +19,7 @@ if not GEMINI_API_KEY:
     sys.exit(1)
 
 genai.configure(api_key=GEMINI_API_KEY)
-GEMINI_MODEL = "gemini-2.0-flash-lite"
+GEMINI_MODEL = "gemini-3.1-flash-lite"
 
 FIXED_THEMES = [
     "Surveillance", "Love", "War", "Freedom", "Justice",
