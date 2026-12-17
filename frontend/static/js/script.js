@@ -296,6 +296,51 @@ async function related(book) {
     }
 }
 
+// Eski kayıtlarda isimler dizi halinde. Ayrıntılı alanlar raw_json içinde de gelebilir.
+function showAnalysis(container, analysis) {
+    if (!analysis) {
+        container.append(element("p", "Henüz kayıtlı analiz yok."));
+        return;
+    }
+    let raw = {};
+    try {
+        raw = JSON.parse(analysis.raw_json || "{}") || {};
+    } catch {
+        // Ayrı sütunlar ham yanıt geçersizken de gösterilebilir.
+    }
+    function row(label, value) {
+        const line = element("p");
+        line.append(element("b", label + " · "), value || "Veri yok");
+        container.append(line);
+    }
+    function list(value) {
+        return Array.isArray(value) ? value : value ? [value] : [];
+    }
+    function format(item) {
+        if (typeof item === "string") return item;
+        if (!item || typeof item !== "object") return "";
+        const name = item.name || item.theme || "";
+        const details = [item.role, item.description, item.traits, item.development, item.relationships]
+            .flat().filter((part) => typeof part === "string");
+        return [name, ...details].filter(Boolean).join(" — ");
+    }
+    const themes = list(analysis.themes || raw.themes);
+    const characters = list(analysis.character_analysis || raw.character_analysis ||
+        analysis.characters || raw.characters);
+    row("Özet", analysis.summary || raw.summary);
+    row("Temalar", themes.map(format).join(", "));
+    for (const entry of list(analysis.theme_analysis || raw.theme_analysis)) {
+        row("Tema analizi", format(entry));
+    }
+    if (characters.some((entry) => typeof entry === "object")) {
+        for (const entry of characters) row("Karakter", format(entry));
+    } else {
+        row("Karakterler", characters.map(format).join(", "));
+    }
+    row("Anlatım tonu", analysis.tone || raw.tone);
+    row("Model", analysis.model);
+}
+
 async function detail() {
     const area = $("#detail");
     $("#back").href = "/" + (sessionStorage.getItem("bookrec.catalog") || "").replace(/^[^?].*$/, "");
@@ -320,24 +365,7 @@ async function detail() {
         area.replaceChildren(cover(book), text);
         const analysis = $("#analysis");
         analysis.hidden = false;
-        if (!book.analysis) analysis.append(element("p", "Henüz kayıtlı analiz yok."));
-        else {
-            for (const [key, label] of Object.entries({
-                themes: "Temalar",
-                characters: "Karakterler",
-                tone: "Anlatım tonu",
-                summary: "Özet",
-                model: "Model",
-            })) {
-                const value = book.analysis[key];
-                const line = element("p");
-                line.append(
-                    element("b", label + " · "),
-                    (Array.isArray(value) ? value.join(", ") : value) || "Veri yok",
-                );
-                analysis.append(line);
-            }
-        }
+        showAnalysis(analysis, book.analysis);
         rating(book.id);
         related(book);
     } catch (error) {
