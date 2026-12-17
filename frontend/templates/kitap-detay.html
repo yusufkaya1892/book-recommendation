@@ -1,30 +1,20 @@
 {% extends "base.html" %}
-
-{% block title %}Kitap Detayı{% endblock %}
-
+{% block title %}Kitap detayı{% endblock %}
 {% block content %}
-    <div id="kitap-detay-kapsayici" class="kitap-detay">
-        <p class="yukleniyor">Kitap bilgisi yükleniyor...</p>
-    </div>
-
-    <section class="analiz-bolumu">
-        <h2>Tema ve Karakter Analizi</h2>
-        <div id="llm-analiz-kapsayici">
-            <p class="yukleniyor">Analiz isteniyor, birkaç saniye sürebilir...</p>
-        </div>
-    </section>
-
-    <section>
-        <h2>Benzer Kitaplar</h2>
-        <div id="benzer-kitaplar" class="kitap-grid">
-            <!-- Öneri motoru hazır olunca buraya dolacak -->
-        </div>
-    </section>
-{% endblock %}
-
-{% block extra_js %}
-<script>
-    // Bu sayfaya özel JS burada ya da static/js/kitap-detay.js içinde olacak
-    // Örn: URL'den kitap id'sini okuyup fetch('/kitap-analiz/' + id) çağırmak
-</script>
+<a href="/" id="back">← Kataloğa dön</a>
+<section id="detail" data-id="{{ kitap_id }}" role="status">Kitap yükleniyor…</section>
+<section id="rating" hidden>
+  <h2>Okuma puanın</h2>
+  <form id="rate" hidden>
+    <label>5 üzerinden <select name="rating" required>
+      <option value="">Puan seç</option>
+      {% for n in range(1,6) %}<option value="{{ n }}">{{ n }} ★</option>{% endfor %}
+    </select></label>
+    <button type="submit">Okudum, kaydet</button>
+  </form>
+  <p id="rating-info" role="status"></p>
+  <a href="/gecmis">Kitaplığım →</a>
+</section>
+<section id="analysis" hidden><h2>Kitap analizi</h2></section>
+<section id="related" hidden><h2>Aynı yazar veya türden</h2><div class="grid"></div></section>
 {% endblock %}

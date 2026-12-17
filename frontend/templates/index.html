@@ -1,68 +1,35 @@
 {% extends "base.html" %}
-
-{% block title %}Ana Sayfa &mdash; Kitap Öneri Sistemi{% endblock %}
-
 {% block content %}
-    <section class="hero">
-        <h1>Kitaplığını Oluştur, Yapay Zeka Sıradaki Okumanı Bulsun</h1>
-        <p>Okuduğun ve beğendiğin kitapları işaretle; LLM bunların temalarını ve karakterlerini analiz edip sana özel öneriler üretsin.</p>
-    </section>
-
-    <section class="arama-kutusu">
-        <input type="text" id="arama-input" placeholder="Kitap veya yazar ara...">
-    </section>
-
-    <!-- BÖLÜM 1: Kullanıcının kendi kitaplığı / tercihleri -->
-    <section class="kitaplik-bolumu">
-        <h2>Kitaplığım</h2>
-        <p class="bolum-aciklama">Okuduğun veya beğendiğin kitapları işaretle &mdash; öneri motoru bunlara bakacak.</p>
-        <div id="kitap-listesi" class="kitap-grid">
-            <p class="yukleniyor">Kitaplar yükleniyor...</p>
-        </div>
-    </section>
-
-    <!-- BÖLÜM 2: LLM'in ürettiği, gerekçeli öneriler -->
-    <section class="oneri-bolumu">
-        <h2>Senin İçin Akıllı Öneriler</h2>
-        <p class="bolum-aciklama">Kitaplığındaki seçimlere göre yapay zekanın ürettiği öneriler.</p>
-        <div id="oneri-listesi" class="kitap-grid">
-            <p class="yukleniyor">Kitaplığına kitap işaretledikçe öneriler burada görünecek...</p>
-        </div>
-    </section>
-
-    <section class="kitaplik-bolumu">
-    <h2>Yeni Kitap Ekle</h2>
-
-    <form id="kitap-ekle-form">
-        <p>
-            <label for="yeni-baslik">Kitap adı *</label><br>
-            <input id="yeni-baslik" type="text" required>
-        </p>
-
-        <p>
-            <label for="yeni-yazar">Yazar *</label><br>
-            <input id="yeni-yazar" type="text" required>
-        </p>
-
-        <p>
-            <label for="yeni-tur">Tür</label><br>
-            <input id="yeni-tur" type="text">
-        </p>
-
-        <p>
-            <label for="yeni-yil">Yayın yılı</label><br>
-            <input id="yeni-yil" type="number"
-                   min="1" max="9999" step="1">
-        </p>
-
-        <p>
-            <label for="yeni-aciklama">Açıklama</label><br>
-            <textarea id="yeni-aciklama" rows="4"></textarea>
-        </p>
-
-        <button type="submit">Kitabı Kaydet</button>
-        <p id="kitap-ekle-durum" role="status" aria-live="polite"></p>
-    </form>
+<section class="hero">
+  <div class="eyebrow">BookRec &nbsp; / &nbsp; Keşfet</div>
+  <h1>Sıradaki kitabını bul.</h1>
+  <p>Okuduklarına puan ver, sevdiğin temalara göre yeni kitaplar keşfet.</p>
+  <form id="search">
+    <input aria-label="Kitap veya yazar" name="search" type="search" placeholder="Kitap veya yazar ara">
+    <input aria-label="Yazar filtresi" name="author" placeholder="Yazar">
+    <input aria-label="Tür filtresi" name="genre" placeholder="Tür">
+    <button>Ara</button><a href="/">Temizle</a>
+  </form>
 </section>
-
+<section id="catalog">
+  <div class="row"><h2>Kitap kataloğu</h2><button id="add" class="light">+ Kitap ekle</button></div>
+  <p id="info" role="status"></p>
+  <div class="grid" id="books"></div>
+  <div class="pager"><button id="prev" hidden>← Önceki</button><span id="page"></span><button id="next" hidden>Sonraki →</button></div>
+</section>
+<section id="preview" hidden>
+  <div class="row"><h2>Senin için</h2><a href="/oneriler">Tüm öneriler →</a></div>
+  <p id="rec-info" role="status"></p><div class="grid" id="recs"></div>
+</section>
+<dialog id="new" aria-labelledby="add-title">
+  <div class="row"><h2 id="add-title">Kitap ekle</h2><button data-close class="light" aria-label="Kapat">×</button></div>
+  <form id="new-book">
+    <label>Kitap adı *<input name="title" required></label>
+    <label>Yazar *<input name="author" required></label>
+    <label>Tür<input name="genre"></label>
+    <label>Yayın yılı<input name="published_year" type="number" min="1" max="9999"></label>
+    <label>Açıklama<textarea name="description" rows="3"></textarea></label>
+    <p role="status"></p><button type="submit">Kitabı kaydet</button>
+  </form>
+</dialog>
 {% endblock %}

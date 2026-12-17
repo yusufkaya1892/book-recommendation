@@ -1,16 +1,10 @@
 {% extends "base.html" %}
-
 {% block title %}Önerilerim{% endblock %}
-
 {% block content %}
-    <section>
-        <h1>Sana Özel Öneriler</h1>
-        <p>Daha önce okuduğun/beğendiğin kitaplara göre hazırlandı.</p>
-    </section>
-
-    <section>
-        <div id="oneri-listesi" class="kitap-grid">
-            <p class="yukleniyor">Öneriler hazırlanıyor...</p>
-        </div>
-    </section>
+<h1>Önerilerim</h1>
+<p>Önce 4 ve 5 puan verdiğin kitaplara bakılır. Böyle kitap yoksa 3 puan verdiklerin de değerlendirilir.</p>
+<div id="profile"></div>
+<section><h2>Okuma listene ekleyebileceklerin</h2>
+<p id="rec-info" role="status"></p>
+<div id="recs" class="grid"></div></section>
 {% endblock %}

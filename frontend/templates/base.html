@@ -1,39 +1,38 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="tr">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Kitap Öneri Sistemi{% endblock %}</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Katalog{% endblock %} · BookRec</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <script defer src="{{ url_for('static', filename='js/script.js') }}"></script>
 </head>
 <body>
-
-    <header class="site-header">
-        <a href="/" class="logo">📚 BookRec</a>
-        <nav>
-            <a href="/">Ana Sayfa</a>
-            <a href="/oneriler">Önerilerim</a>
-        </nav>
-    </header>
-
-    <main class="content">
-    <section class="kullanici-secimi">
-        <label for="kullanici-sec">Kullanıcı:</label>
-        <select id="kullanici-sec" disabled>
-            <option value="">Kullanıcılar yükleniyor...</option>
-        </select>
-        <p id="kullanici-durum" role="status"></p>
-    </section>
-
-    {% block content %}
-    {% endblock %}
-</main>
-
-    <footer class="site-footer">
-        <p>CEN317 Engineering Design &mdash; Online Book Recommendation</p>
-    </footer>
-
-    <script src="{{ url_for('static', filename='js/script.js') }}"></script>
-    {% block extra_js %}{% endblock %}
+<header><div class="wrap bar">
+  <a class="logo" href="/"><svg width="32" height="30" viewBox="0 0 32 30" aria-hidden="true"><path fill="currentColor" d="M1 3Q9 2 15 7V28Q9 23 1 24ZM31 3Q23 2 17 7V28Q23 23 31 24Z"/></svg>BookRec</a>
+  <nav aria-label="Ana menü">
+    {% for path, name in [('/', 'Katalog'),('/gecmis','Kitaplığım'),('/oneriler','Önerilerim')] %}
+    <a href="{{ path }}" {% if request.path == path %}aria-current="page"{% endif %}>{{ name }}</a>
+    {% endfor %}
+  </nav>
+  <div class="account">
+    <span id="reader" hidden></span>
+    <button id="access">Giriş / Kayıt</button>
+    <button id="logout" hidden>Çıkış</button>
+  </div>
+</div></header>
+<main class="wrap">{% block content %}{% endblock %}</main>
+<footer class="wrap">BookRec &nbsp; / &nbsp; CEN317 Engineering Design</footer>
+<dialog id="auth" aria-labelledby="auth-title">
+  <div class="row"><h2 id="auth-title">Giriş yap</h2><button class="light" data-close aria-label="Kapat">×</button></div>
+  <form id="credentials">
+    <label>Kullanıcı adı<input required name="username" autocomplete="username" list="users"></label>
+    <datalist id="users"></datalist>
+    <label>Şifre<input required type="password" name="password" autocomplete="current-password"></label>
+    <p role="status"></p>
+    <button type="submit">Giriş yap</button>
+    <button type="button" id="switch" class="light">Yeni hesap oluştur</button>
+  </form>
+</dialog>
 </body>
 </html>

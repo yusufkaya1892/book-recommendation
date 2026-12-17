@@ -6,17 +6,26 @@ from flask import Flask, render_template
 
 app = Flask(__name__)
 
-@app.route("/")
+
+@app.get("/")
 def anasayfa():
     return render_template("index.html")
 
-@app.route("/kitap/<int:kitap_id>")
-def kitap_detay(kitap_id):
-    return render_template("kitap-detay.html")
 
-@app.route("/oneriler")
+@app.get("/kitap/<int:kitap_id>")
+def kitap_detay(kitap_id):
+    return render_template("kitap-detay.html", kitap_id=kitap_id)
+
+
+@app.get("/oneriler")
 def oneriler():
     return render_template("oneriler.html")
 
+
+@app.get("/gecmis")
+def gecmis():
+    return render_template("gecmis.html")
+
+
 if __name__ == "__main__":
-    app.run(debug=True, port=5001)
+    app.run(host="127.0.0.1", port=5001)

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Kitaplığım{% endblock %}
+{% block content %}
+<h1>Kitaplığım</h1>
+<p>Puanını değiştirmek için kitabı aç.</p>
+<div class="row"><h2>Okuduklarım</h2>
+<label>Sırala <select id="sort"><option value="date">En son okunan</option><option value="score">En yüksek puan</option></select></label></div>
+<p id="history-info" role="status"></p><div id="history" class="grid"></div>
+{% endblock %}
