@@ -1,178 +1,218 @@
-import os
-import json
+"""Eksik kitap analizlerini gerçek Gemini API ile üretir.
+
+Örnekler:
+  python backend/analyze_all.py --verify-connection
+  python backend/analyze_all.py --limit 10
+  python backend/analyze_all.py --book-id 42 --force
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import re
 import sqlite3
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
 
-import google.generativeai as genai
 from dotenv import load_dotenv
+from google.genai.errors import APIError
+from httpx import NetworkError, RequestError, TimeoutException
 
+try:
+    from backend.analysis_service import GeminiAnalyzer, save_analysis
+    from backend.database import DEFAULT_DB_PATH, connect_db, initialize_database
+except ModuleNotFoundError:  # ``python backend/analyze_all.py`` ile çalıştırma
+    from analysis_service import GeminiAnalyzer, save_analysis
+    from database import DEFAULT_DB_PATH, connect_db, initialize_database
+
+
+load_dotenv(Path(__file__).with_name(".env"))
 load_dotenv()
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, 'books.db')
+RETRY_DELAYS = (5, 15, 30)
+TRANSIENT_CODES = {408, 500, 502, 503, 504}
 
-GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY')
-if not GEMINI_API_KEY:
-    print("HATA: GEMINI_API_KEY bulunamadi. .env dosyasina ekleyin.")
-    sys.exit(1)
 
-genai.configure(api_key=GEMINI_API_KEY)
-GEMINI_MODEL = "gemini-3.1-flash-lite"
+class TemporaryGeminiError(RuntimeError):
+    """Geçici hatanın tüm denemelerde sürmesi."""
 
-FIXED_THEMES = [
-    "Surveillance", "Love", "War", "Freedom", "Justice",
-    "Friendship", "Betrayal", "Loneliness", "Family", "Identity",
-    "Power", "Science", "Religion", "Nature", "Social Criticism",
-    "Coming of Age", "Death", "Hope", "Adventure", "Technology",
-]
 
-model = genai.GenerativeModel(
-    model_name=GEMINI_MODEL,
-    generation_config=genai.types.GenerationConfig(
-        response_mime_type="application/json",
-        temperature=0.3,
-        max_output_tokens=1024,
-    ),
-)
-
-def get_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
-
-def parse_and_validate(result_text):
-    result_text = result_text.strip()
-    if result_text.startswith("```"):
-        lines = result_text.split("\n")[1:]
-        result_text = "\n".join(lines)
-        if result_text.rstrip().endswith("```"):
-            result_text = result_text.rstrip()[:-3].rstrip()
-
-    analysis = json.loads(result_text)
-    raw_themes = analysis.get('themes', [])
-    valid_themes = [t for t in raw_themes if t in FIXED_THEMES]
-
-    if not valid_themes:
-        theme_lookup = {t.lower(): t for t in FIXED_THEMES}
-        for raw_theme in raw_themes:
-            normalized = raw_theme.strip().lower()
-            if normalized in theme_lookup:
-                valid_themes.append(theme_lookup[normalized])
-
-    if not valid_themes:
-        valid_themes = ["Adventure"]
-
-    analysis['themes'] = valid_themes
-    if not isinstance(analysis.get('characters'), list):
-        analysis['characters'] = []
-    return analysis, result_text
-
-def analyze_book(title, author, description, genre):
-    theme_list = ", ".join(FIXED_THEMES)
-    prompt = f"""You are a literary analysis expert. Analyze the following book.
-
-Book Information:
-- Title: {title}
-- Author: {author}
-- Genre: {genre}
-- Description: {description}
-
-Return a JSON object with exactly these keys:
-{{
-  "themes": ["theme1", "theme2"],
-  "tone": "tone description",
-  "characters": ["character1", "character2"],
-  "summary": "book summary"
-}}
-
-STRICT RULES:
-1. "themes": Select ONLY from: [{theme_list}]. Choose 2-5 themes.
-2. "tone": Describe the overall tone in 2-5 words.
-3. "characters": List up to 5 main characters, or [].
-4. "summary": Write a 2-3 sentence summary."""
-
-    for attempt in range(2):
-        try:
-            response = model.generate_content(prompt)
-            return parse_and_validate(response.text)
-        except json.JSONDecodeError as e:
-            print(f"  JSON parse hatasi: {e}")
-            return None, None
-        except Exception as e:
-            error_msg = str(e)
-            if attempt == 0 and ("429" in error_msg or "quota" in error_msg.lower()):
-                print("  Rate limit asildi, 30 saniye bekleniyor...")
-                time.sleep(30)
+def quota_info(exc):
+    """Yalnızca kota türünü, sayısal sınırı ve Google'ın bekleme süresini kullan."""
+    payload = exc.details if isinstance(exc.details, dict) else {}
+    error = payload.get("error", payload)
+    details = error.get("details", []) if isinstance(error, dict) else []
+    period, limit, seconds = None, None, None
+    for detail in details or []:
+        if not isinstance(detail, dict):
+            continue
+        delay = re.fullmatch(r"(\d{1,10}(?:\.\d+)?)s", str(detail.get("retryDelay")))
+        if delay:
+            seconds = math.ceil(float(delay[1]))
+        for violation in detail.get("violations") or []:
+            if not isinstance(violation, dict):
                 continue
-            print(f"  API hatasi: {e}")
-            return None, None
-    return None, None
+            quota_id = str(violation.get("quotaId", ""))
+            if "PerDay" in quota_id:
+                period = "günlük"
+            elif "PerMinute" in quota_id and period != "günlük":
+                period = "dakikalık"
+            else:
+                continue
+            value = str(violation.get("quotaValue", ""))
+            limit = value if value.isdecimal() else None
+    return period, limit, seconds
 
-def main():
-    if not os.path.exists(DB_PATH):
-        print(f"HATA: Veritabani bulunamadi: {DB_PATH}")
-        sys.exit(1)
 
-    conn = get_db()
-    books = conn.execute(
-        """SELECT b.* FROM books b
-           LEFT JOIN llm_analysis l ON b.id = l.book_id
-           WHERE l.id IS NULL"""
-    ).fetchall()
+def quota_message(exc):
+    period, limit, seconds = quota_info(exc)
+    label = f"{period} " if period else ""
+    message = f"Gemini {label}kota sınırına ulaşıldı (429)."
+    if limit:
+        message += f" Sınır: {limit}."
+    if seconds:
+        retry_at = datetime.fromtimestamp(time.time() + seconds).astimezone()
+        message += f" Google'ın önerdiği tekrar zamanı: {retry_at:%d.%m.%Y %H:%M:%S %z}."
+    return message + " Kayıtlar korundu. Daha sonra --force olmadan tekrar çalıştırın."
 
-    total = len(books)
-    if total == 0:
-        print("Tum kitaplar zaten analiz edilmis.")
-        conn.close()
-        return
 
-    print(f"Analiz edilecek {total} kitap bulundu.")
-    success_count = 0
-    error_count = 0
+def with_retries(operation, *args):
+    for attempt in range(len(RETRY_DELAYS) + 1):
+        retry_after = 0
+        try:
+            return operation(*args)
+        except APIError as exc:
+            if exc.code == 429:
+                period, _, seconds = quota_info(exc)
+                if period != "dakikalık" or attempt == len(RETRY_DELAYS):
+                    raise
+                retry_after = seconds or 60
+                if retry_after > 120:
+                    raise
+            elif exc.code not in TRANSIENT_CODES:
+                raise
+            reason = f"Gemini HTTP {exc.code}"
+        except (NetworkError, TimeoutException):
+            reason = "Gemini ağ bağlantısı veya zaman aşımı hatası"
+        if attempt == len(RETRY_DELAYS):
+            raise TemporaryGeminiError(f"{reason} {attempt + 1} denemede de sürdü.")
+        wait = max(RETRY_DELAYS[attempt], retry_after)
+        print(f"  {reason}. {wait} saniye sonra yeniden denenecek "
+              f"({attempt + 1}/{len(RETRY_DELAYS)}).", file=sys.stderr)
+        time.sleep(wait)
 
-    for i, book in enumerate(books, 1):
-        print(f"[{i}/{total}] {book['title']} - {book['author']}")
-        analysis, raw_text = analyze_book(
-            title=book['title'],
-            author=book['author'],
-            description=book['description'] or '',
-            genre=book['genre'] or ''
-        )
 
-        if analysis:
-            try:
-                conn.execute(
-                    """INSERT INTO llm_analysis
-                       (book_id, themes, tone, characters, summary, raw_json, model, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (
-                        book['id'],
-                        json.dumps(analysis['themes']),
-                        analysis.get('tone', ''),
-                        json.dumps(analysis.get('characters', [])),
-                        analysis.get('summary', ''),
-                        raw_text,
-                        GEMINI_MODEL,
-                        datetime.now().isoformat()
-                    )
-                )
-                conn.commit()
-                print(f"  Kaydedildi: {analysis['themes']}")
-                success_count += 1
-            except sqlite3.Error as e:
-                print(f"  Veritabani hatasi: {e}")
-                error_count += 1
+def pending_books(conn, book_id: int | None = None, force: bool = False, limit: int | None = None):
+    where = []
+    params: list[int] = []
+    if book_id is not None:
+        where.append("b.id = ?")
+        params.append(book_id)
+    if not force:
+        where.append("la.id IS NULL")
+    sql = """SELECT b.id, b.title, b.author, b.genre, b.description
+             FROM books b LEFT JOIN llm_analysis la ON la.book_id = b.id"""
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY b.id"
+    if limit is not None:
+        sql += " LIMIT ?"
+        params.append(limit)
+    return conn.execute(sql, params).fetchall()
+
+
+def run_analysis(conn, analyzer, book_id=None, force=False, limit=None, delay=1.0) -> tuple[int, int]:
+    books = pending_books(conn, book_id=book_id, force=force, limit=limit)
+    succeeded = failed = 0
+    consecutive_outages = 0
+    for index, row in enumerate(books, 1):
+        book = dict(row)
+        print(f"[{index}/{len(books)}] {book['title']} — {book['author']}", flush=True)
+        try:
+            analysis, raw_json = with_retries(analyzer.analyze, book)
+            consecutive_outages = 0
+            with conn:
+                save_analysis(conn, book["id"], analysis, raw_json, analyzer.model)
+            print(f"  kaydedildi: {', '.join(analysis['themes'])}")
+            succeeded += 1
+        except TemporaryGeminiError as exc:
+            failed += 1
+            consecutive_outages += 1
+            print(f"  {exc} Kitap ID={book['id']} atlandı, mevcut kayıtlar korundu.", file=sys.stderr)
+            if consecutive_outages >= 3:
+                print("Üç kitapta üst üste bağlantı sorunu yaşandı. İşlem durduruldu.", file=sys.stderr)
+                break
+        except (ValueError, sqlite3.Error) as exc:
+            consecutive_outages = 0
+            print(f"  HATA: {exc}", file=sys.stderr)
+            failed += 1
+        if index < len(books) and delay:
+            time.sleep(delay)
+    return succeeded, failed
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Kitaplar için ayrıntılı Gemini analizi üret.")
+    parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help="SQLite veritabanı")
+    parser.add_argument("--model", help="GEMINI_MODEL yerine kullanılacak model")
+    parser.add_argument("--book-id", type=int, help="Yalnızca bu kitap kimliğini analiz et")
+    parser.add_argument("--limit", type=int, help="En fazla analiz edilecek kitap sayısı")
+    parser.add_argument("--force", action="store_true", help="Mevcut analizi yeniden üret")
+    parser.add_argument("--delay", type=float, default=1.0, help="İstekler arası saniye")
+    parser.add_argument(
+        "--verify-connection", action="store_true",
+        help="Anahtar ve model erişimini doğrulayıp çık",
+    )
+    return parser
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.limit is not None and args.limit < 1:
+        raise SystemExit("--limit en az 1 olmalıdır.")
+    if args.book_id is not None and args.book_id < 1:
+        raise SystemExit("--book-id en az 1 olmalıdır.")
+    if args.delay < 0:
+        raise SystemExit("--delay negatif olamaz.")
+    try:
+        analyzer = GeminiAnalyzer(model=args.model)
+        if args.verify_connection:
+            model = with_retries(analyzer.verify_connection)
+            print(f"Gemini bağlantısı doğrulandı. Model: {model}")
+            return 0
+        conn = connect_db(args.db)
+        try:
+            initialize_database(conn)
+            succeeded, failed = run_analysis(
+                conn, analyzer, book_id=args.book_id, force=args.force,
+                limit=args.limit, delay=args.delay,
+            )
+        finally:
+            conn.close()
+    except APIError as exc:
+        if "API_KEY_INVALID" in str(exc.details) or "api key not valid" in (exc.message or "").lower():
+            message = ("Google API anahtarını reddetti (API_KEY_INVALID). "
+                       "backend/.env ve terminaldeki GEMINI_API_KEY değerini kontrol edin.")
+        elif exc.code == 429:
+            message = quota_message(exc)
         else:
-            error_count += 1
+            message = f"Gemini isteği başarısız (HTTP {exc.code}, {exc.status})."
+        print(f"HATA: {message}", file=sys.stderr)
+        return 1
+    except RequestError:
+        print("HATA: Gemini'ye ulaşılamadı. Ağ bağlantısını kontrol edin.", file=sys.stderr)
+        return 1
+    except (RuntimeError, sqlite3.Error, OSError) as exc:
+        print(f"HATA: {exc}", file=sys.stderr)
+        return 1
+    print(f"Başarılı: {succeeded}, hatalı: {failed}")
+    if failed:
+        print("Eksik analizleri daha sonra --force olmadan yeniden deneyebilirsiniz.", file=sys.stderr)
+    return 1 if failed else 0
 
-        if i < total:
-            time.sleep(4)
 
-    conn.close()
-    print(f"Tamamlandi. Basarili: {success_count}, Hatali: {error_count}, Toplam: {total}")
-
-if __name__ == '__main__':
-    main()
+if __name__ == "__main__":
+    raise SystemExit(main())

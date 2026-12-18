@@ -8,7 +8,7 @@ Komutları proje kökünde çalıştırın. Python 3 yeterlidir; bu araçlar ek 
 
 ```bash
 python3 backend/init_db.py
-python3 backend/import_books.py '/Users/mesutcem/Downloads/Books.csv'
+python3 backend/import_books.py backend/books_3k.csv
 ```
 
 Veritabanı `backend/books.db` konumunda oluşur. İlk komut boş veritabanına yol haritasındaki 20 örnek kitap, 3 kullanıcı ve 12 okuma kaydını ekler. Herhangi bir tabloda kayıt varsa örnek veriyi atlar. Her iki komut da tekrar çalıştırılabilir; var olan kayıtları silmez.
@@ -39,9 +39,11 @@ ISBN, kitap kimliği yerine geçmez: uygulamadaki ilişkiler `books.id` kullanı
 
 Eksik ISBN/başlık/yazar, sütun sayısı uyuşmazlığı ve belirlenen alan kaymaları reddedilir; gerekçe ve kaynak satır raporda yer alır. Sıfır, uzak gelecek veya tam sayı olmayan yayın yılları kitabı reddetmek yerine `NULL` yapılır. Kaynak CSV değiştirilmez. Dosya okuma veya ayrıştırma hatasında o çalıştırmadaki kitap eklemeleri geri alınır; şema kurulumu ayrı işlemdir.
 
-Paylaşılan dataset için ilk aktarım özeti: 271.360 satırdan 315 tekrar, 1 yazarı eksik ve 3 alanları kaymış satır çıkarıldığında **271.041 kitap** kalır. Örnek veriler önce yüklendiyse toplam **271.061 kitap**, 3 kullanıcı ve 12 okuma kaydı beklenir. Yeniden aktarımda yeni kitap sayısı sıfırdır.
+Depodaki `books_3k.csv` boş bir veritabanına **3.000 kitap** ekler. Örnek
+veriler önce yüklendiyse toplam **3.020 kitap**, 3 örnek kullanıcı ve 12 okuma
+kaydı beklenir. Yeniden aktarımda yeni kitap sayısı sıfırdır.
 
-## Tablolar ve sonraki aşamalar
+## Tablolar ve analiz akışı
 
 ```mermaid
 erDiagram
@@ -55,9 +57,16 @@ erDiagram
 - `reading_history`: Kullanıcı/kitap çifti tekildir; isteğe bağlı puan 1–5 aralığındadır.
 - `llm_analysis`: Kitap başına en fazla bir analiz önbelleği. `themes` ve `characters` JSON metni, `tone` metin, `raw_json` ham yanıt için ayrılmıştır; `model` analiz kaynağını tutar.
 
-LLM analizi ve öneri motoru henüz uygulanmamıştır. Sabit tema sözlüğü sonraki analiz aşamasında kullanılacak; embeddings isteğe bağlı sonraki geliştirmedir. Şimdilik ek tablo gerekmez. CSV aktarımı `llm_analysis` tablosunu doldurmaz.
+CSV aktarımı `llm_analysis` tablosunu doldurmaz. Canlı Gemini analizi
+`backend/analyze_all.py` ile ayrı ve kontrollü biçimde çalıştırılır. Yapılandırılmış
+yanıt; sabit tema sözlüğü, ayrıntılı tema açıklamaları, karakter analizi, ton ve
+özet alanları doğrulandıktan sonra kaydedilir. Tam ayrıntılar `raw_json`, hızlı
+öneri sorguları için tema/karakter adları kendi sütunlarında tutulur.
 
-[API sözleşmesi](api-contract.md) mevcut haliyle korunmuştur; API uygulaması ayrıca geliştirilmelidir. Bu büyüklükte katalog için `/books` endpoint'ine sayfalama eklenmesi, API geliştirilirken sözleşme üzerinden ayrıca kararlaştırılmalıdır.
+Öneri endpoint'i okuma geçmişini her istekte yeniden değerlendirir. Okunmuş
+kitapları adaylardan çıkarır, güncel puanlarla tema profilini oluşturur ve skor
+gerekçesini döndürür. `/books` endpoint'i `limit` ve `offset` ile sayfalanabilir.
+İstek ve yanıtların tamamı [API sözleşmesinde](api-contract.md) belgelenmiştir.
 
 ## Backend bağlantısı
 
@@ -94,4 +103,6 @@ sqlite3 backend/books.db 'PRAGMA foreign_key_check;'
 python3 -m unittest discover -s backend/tests -v
 ```
 
-Veritabanı ve aktarım raporu üretilen yerel dosyalardır; kaynak kodla birlikte Git'e eklenmeleri gerekmez.
+Depodaki `backend/books.db` yalnızca kitapları ve analizleri içerir. Kullanıcı ve
+okuma geçmişi tabloları boştur. Yerel kullanıcı kayıtlarını, puanları ve aktarım
+raporunu Git'e göndermeyin.

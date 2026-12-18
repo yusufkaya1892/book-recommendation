@@ -17,6 +17,9 @@ BOOK_COLUMNS = {
     "cover_url_small": "TEXT",
     "cover_url_medium": "TEXT",
 }
+ANALYSIS_COLUMNS = {
+    "summary": "TEXT",
+}
 
 
 def connect_db(path=DEFAULT_DB_PATH):
@@ -30,12 +33,18 @@ def initialize_database(conn):
     """Create or upgrade the four roadmap tables without replacing any rows."""
     if conn.in_transaction:
         raise ValueError("Şema kurulumu açık bir işlem içinde çalıştırılamaz.")
-    columns = {row[1] for row in conn.execute("PRAGMA table_info(books)")}
+    book_columns = {row[1] for row in conn.execute("PRAGMA table_info(books)")}
+    analysis_columns = {row[1] for row in conn.execute("PRAGMA table_info(llm_analysis)")}
     migrations = [
         f"ALTER TABLE books ADD COLUMN {name} {definition};"
         for name, definition in BOOK_COLUMNS.items()
-        if columns and name not in columns
+        if book_columns and name not in book_columns
     ]
+    migrations.extend(
+        f"ALTER TABLE llm_analysis ADD COLUMN {name} {definition};"
+        for name, definition in ANALYSIS_COLUMNS.items()
+        if analysis_columns and name not in analysis_columns
+    )
     script = "\n".join(migrations) + "\n" + SCHEMA_PATH.read_text(encoding="utf-8")
     try:
         conn.executescript("BEGIN IMMEDIATE;\n" + script + "\nCOMMIT;")

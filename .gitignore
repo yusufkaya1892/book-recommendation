@@ -6,9 +6,6 @@ venv/
 # Ortam değişkenleri (API anahtarları)
 .env
 
-# Veritabanı
-books.db
-
 # IDE
 .vscode/
 .idea/
@@ -16,8 +13,10 @@ venv/
 __pycache__/
 .env
 *.db
+!/backend/books.db
 *.db-journal
 *.db-wal
 *.db-shm
 *.import-report.json
+build/
 data/*.csv

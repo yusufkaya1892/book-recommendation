@@ -8,6 +8,8 @@ from flask_cors import CORS
 from dotenv import load_dotenv
 from werkzeug.security import generate_password_hash, check_password_hash
 
+from backend.analysis_service import analysis_from_row
+
 load_dotenv()
 
 app = Flask(__name__)
@@ -28,6 +30,15 @@ def row_to_dict(row):
     if row is None:
         return None
     return dict(row)
+
+
+def safe_json_list(value):
+    """Bozuk eski analiz kaydı öneri endpoint'ini çökertmesin."""
+    try:
+        parsed = json.loads(value or "[]")
+    except (json.JSONDecodeError, TypeError):
+        return []
+    return parsed if isinstance(parsed, list) else []
 
 
 @app.route('/register', methods=['POST'])
@@ -208,17 +219,7 @@ def get_book(book_id):
         book_data = row_to_dict(book)
         analysis = conn.execute("SELECT * FROM llm_analysis WHERE book_id = ?", (book_id,)).fetchone()
 
-        if analysis:
-            analysis_data = row_to_dict(analysis)
-            for field in ['themes', 'characters']:
-                if analysis_data.get(field):
-                    try:
-                        analysis_data[field] = json.loads(analysis_data[field])
-                    except (json.JSONDecodeError, TypeError):
-                        pass
-            book_data['analysis'] = analysis_data
-        else:
-            book_data['analysis'] = None
+        book_data['analysis'] = analysis_from_row(analysis)
 
         return jsonify({"success": True, "data": book_data}), 200
     except Exception as e:
@@ -241,8 +242,8 @@ def add_reading_history():
                 return jsonify({"success": False, "error": f"'{field}' alanı zorunludur."}), 400
 
         rating = data['rating']
-        if not isinstance(rating, (int, float)) or rating < 1 or rating > 5:
-            return jsonify({"success": False, "error": "Puan (rating) 1 ile 5 arasında bir sayı olmalıdır."}), 400
+        if isinstance(rating, bool) or not isinstance(rating, int) or not 1 <= rating <= 5:
+            return jsonify({"success": False, "error": "Puan (rating) 1 ile 5 arasında tam sayı olmalıdır."}), 400
 
         conn = get_db()
         user = conn.execute("SELECT id FROM users WHERE id = ?", (data['user_id'],)).fetchone()
@@ -293,10 +294,18 @@ def get_recommendations(user_id):
     try:
         conn = get_db()
         limit = request.args.get('limit', 10, type=int)
+        if limit is None or not 1 <= limit <= 100:
+            return jsonify({"success": False, "error": "limit 1 ile 100 arasında olmalıdır."}), 400
 
         user = conn.execute("SELECT id, username FROM users WHERE id = ?", (user_id,)).fetchone()
         if not user:
             return jsonify({"success": False, "error": "Kullanıcı bulunamadı."}), 404
+
+        read_ids = {
+            row['book_id'] for row in conn.execute(
+                "SELECT book_id FROM reading_history WHERE user_id = ?", (user_id,)
+            ).fetchall()
+        }
 
         liked_books = conn.execute(
             """SELECT rh.book_id, rh.rating, la.themes, la.tone
@@ -316,25 +325,32 @@ def get_recommendations(user_id):
             ).fetchall()
 
         if not liked_books:
+            unread_clause = ""
+            params = []
+            if read_ids:
+                placeholders = ','.join('?' * len(read_ids))
+                unread_clause = f"WHERE b.id NOT IN ({placeholders})"
+                params.extend(sorted(read_ids))
             fallback_books = conn.execute(
-                """SELECT b.*, la.themes, la.tone, la.characters, la.summary,
+                f"""SELECT b.*, la.themes, la.tone, la.characters, la.summary,
                           AVG(rh.rating) AS avg_rating, COUNT(rh.id) AS rating_count
                    FROM books b
                    LEFT JOIN llm_analysis la ON b.id = la.book_id
                    LEFT JOIN reading_history rh ON b.id = rh.book_id
+                   {unread_clause}
                    GROUP BY b.id
                    ORDER BY avg_rating DESC, rating_count DESC, b.id ASC
                    LIMIT ?""",
-                (limit,)
+                (*params, limit)
             ).fetchall()
             data = []
             for book in fallback_books:
                 analysis_data = None
                 if book['themes']:
                     analysis_data = {
-                        "themes": json.loads(book['themes']),
+                        "themes": safe_json_list(book['themes']),
                         "tone": book['tone'],
-                        "characters": json.loads(book['characters']) if book['characters'] else [],
+                        "characters": safe_json_list(book['characters']),
                         "summary": book['summary']
                     }
                 data.append({
@@ -344,9 +360,13 @@ def get_recommendations(user_id):
                     "genre": book['genre'],
                     "description": book['description'],
                     "published_year": book['published_year'],
+                    "cover_url": book['cover_url'],
+                    "cover_url_small": book['cover_url_small'],
+                    "cover_url_medium": book['cover_url_medium'],
                     "recommendation_score": 0,
                     "matching_themes": [],
                     "reason": "Yeni kullanıcılar için popüler kitap önerisi",
+                    "score_breakdown": {"themes": {}, "tone_bonus": 0},
                     "analysis": analysis_data
                 })
             return jsonify({
@@ -361,14 +381,10 @@ def get_recommendations(user_id):
         tone_keywords = set()
         for book in liked_books:
             weight = book['rating'] * 1.5 if book['rating'] == 5 else book['rating']
-            if book['themes']:
-                try:
-                    for theme in json.loads(book['themes']):
-                        theme = theme.strip()
-                        if theme:
-                            theme_scores[theme] = theme_scores.get(theme, 0) + weight
-                except (json.JSONDecodeError, TypeError):
-                    continue
+            for theme in safe_json_list(book['themes']):
+                if isinstance(theme, str) and theme.strip():
+                    theme = theme.strip()
+                    theme_scores[theme] = theme_scores.get(theme, 0) + weight
             if book['tone']:
                 for word in book['tone'].lower().split():
                     if len(word) > 3:
@@ -381,12 +397,6 @@ def get_recommendations(user_id):
                 "count": 0,
                 "message": "Kitap analizleri henüz yapılmamış."
             }), 200
-
-        read_rows = conn.execute(
-            "SELECT book_id FROM reading_history WHERE user_id = ?",
-            (user_id,)
-        ).fetchall()
-        read_ids = {row['book_id'] for row in read_rows}
 
         if read_ids:
             placeholders = ','.join('?' * len(read_ids))
@@ -409,15 +419,12 @@ def get_recommendations(user_id):
             score = 0
             matching_themes = []
 
-            if book['themes']:
-                try:
-                    for theme in json.loads(book['themes']):
-                        theme = theme.strip()
-                        if theme in theme_scores:
-                            score += theme_scores[theme]
-                            matching_themes.append(theme)
-                except (json.JSONDecodeError, TypeError):
-                    continue
+            for theme in safe_json_list(book['themes']):
+                if isinstance(theme, str):
+                    theme = theme.strip()
+                    if theme in theme_scores:
+                        score += theme_scores[theme]
+                        matching_themes.append(theme)
 
             tone_match = False
             if book['tone'] and tone_keywords:
@@ -428,9 +435,9 @@ def get_recommendations(user_id):
 
             if score > 0:
                 analysis_data = {
-                    "themes": json.loads(book['themes']) if book['themes'] else [],
+                    "themes": safe_json_list(book['themes']),
                     "tone": book['tone'],
-                    "characters": json.loads(book['characters']) if book['characters'] else [],
+                    "characters": safe_json_list(book['characters']),
                     "summary": book['summary']
                 }
                 reason_parts = []
@@ -445,13 +452,20 @@ def get_recommendations(user_id):
                     "genre": book['genre'],
                     "description": book['description'],
                     "published_year": book['published_year'],
+                    "cover_url": book['cover_url'],
+                    "cover_url_small": book['cover_url_small'],
+                    "cover_url_medium": book['cover_url_medium'],
                     "recommendation_score": round(score, 2),
                     "matching_themes": matching_themes,
                     "reason": " | ".join(reason_parts),
+                    "score_breakdown": {
+                        "themes": {theme: round(theme_scores[theme], 2) for theme in matching_themes},
+                        "tone_bonus": 2 if tone_match else 0,
+                    },
                     "analysis": analysis_data
                 })
 
-        recommendations.sort(key=lambda x: x['recommendation_score'], reverse=True)
+        recommendations.sort(key=lambda x: (-x['recommendation_score'], x['title'].casefold(), x['id']))
         recommendations = recommendations[:limit]
 
         return jsonify({

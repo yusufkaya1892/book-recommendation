@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (selector) => document.querySelector(selector);
-const API = "http://127.0.0.1:5000";
+const API = "http://127.0.0.1:" + document.documentElement.dataset.apiPort;
 const PAGE_SIZE = 24;
 const reader = JSON.parse(sessionStorage.getItem("bookrec.reader") || "null");
 const params = new URLSearchParams(location.search);
@@ -23,7 +23,7 @@ async function api(path, body) {
         });
         data = await response.json();
     } catch {
-        throw new Error("API yanıt vermedi. 5000 portundaki backend’i kontrol et ve sayfayı yenile.");
+        throw new Error("API yanıt vermedi. " + API + " adresini kontrol et ve sayfayı yenile.");
     } finally {
         clearTimeout(timer);
     }
@@ -320,7 +320,13 @@ function showAnalysis(container, analysis) {
         if (typeof item === "string") return item;
         if (!item || typeof item !== "object") return "";
         const name = item.name || item.theme || "";
-        const details = [item.role, item.description, item.traits, item.development, item.relationships]
+        const details = [
+            item.role,
+            item.description,
+            item.traits,
+            item.development,
+            item.relationships,
+        ]
             .flat().filter((part) => typeof part === "string");
         return [name, ...details].filter(Boolean).join(" — ");
     }
@@ -338,7 +344,6 @@ function showAnalysis(container, analysis) {
         row("Karakterler", characters.map(format).join(", "));
     }
     row("Anlatım tonu", analysis.tone || raw.tone);
-    row("Model", analysis.model);
 }
 
 async function detail() {
@@ -383,11 +388,8 @@ async function recommendations(preview) {
     info.textContent = "Öneriler yükleniyor…";
     try {
         const limit = preview ? 4 : 12;
-        const rows = await historyRows();
-        const read = new Set(rows.map((row) => row.book_id));
-        // Popüler sonuçlar daha önce okunanları da içerebilir.
-        const result = await api("/recommendations/" + reader.id + "?limit=" + (limit + read.size));
-        const books = result.data.filter((book) => !read.has(book.id)).slice(0, limit);
+        const result = await api("/recommendations/" + reader.id + "?limit=" + limit);
+        const books = result.data;
         const themes = Object.entries(result.user_theme_profile || {}).sort((a, b) => b[1] - a[1]);
         if (!preview && themes.length) {
             $("#profile").append(

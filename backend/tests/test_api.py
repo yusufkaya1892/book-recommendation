@@ -5,6 +5,7 @@ from pathlib import Path
 
 from backend import app as api_module
 from backend.database import connect_db, initialize_database
+from frontend.preview import app as frontend_app
 
 
 class ApiEndpointTests(unittest.TestCase):
@@ -167,6 +168,98 @@ class ApiEndpointTests(unittest.TestCase):
         self.assertEqual(recs[0]["id"], b2)
         self.assertIn("Surveillance", recs[0]["matching_themes"])
         self.assertTrue(recs[0]["reason"])
+        self.assertEqual(recs[0]["recommendation_score"], 9.5)
+        self.assertEqual(recs[0]["score_breakdown"]["themes"]["Surveillance"], 7.5)
+
+        # Öneriler önbellekten gelmez: puan değişikliği aynı istek akışında
+        # tema ağırlığını ve toplam skoru dinamik olarak düşürür.
+        changed = self.client.post(
+            "/reading-history",
+            data=json.dumps({"user_id": user_id, "book_id": b1, "rating": 4}),
+            content_type="application/json",
+        )
+        self.assertEqual(changed.status_code, 200)
+        changed_rec = self.client.get(f"/recommendations/{user_id}").get_json()["data"][0]
+        self.assertEqual(changed_rec["recommendation_score"], 6)
+        self.assertEqual(changed_rec["score_breakdown"]["themes"]["Surveillance"], 4)
+
+    def test_detailed_analysis_is_returned_for_book_page(self):
+        book_id = self.add_book("Dune", "Frank Herbert").get_json()["book_id"]
+        detailed = {
+            "themes": ["Power", "Nature"],
+            "theme_analysis": [
+                {"theme": "Power", "description": "İktidarın kurumlar arasında paylaşımı anlatılır.", "evidence": "Arrakis üzerindeki siyasi mücadele."},
+                {"theme": "Nature", "description": "Çöl ekolojisi toplumsal hayatı biçimlendirir.", "evidence": "Su kıtlığı ve kum solucanları."},
+            ],
+            "tone": "Epik ve gerilimli",
+            "characters": [{
+                "name": "Paul Atreides", "role": "Baş karakter", "traits": ["gözlemci"],
+                "development": "Sorumluluğunun ağırlığıyla dönüşür.",
+                "relationships": "Atreides ailesi ve Fremenlerle bağlantılıdır.",
+            }],
+            "summary": "Paul Atreides, ailesiyle Arrakis'e gelir ve gezegenin siyasi çatışmasının ortasında kalır. Çöl halkı ve ekolojiyle kurduğu bağ kaderini değiştirir.",
+        }
+        conn = connect_db(self.db_path)
+        conn.execute(
+            """INSERT INTO llm_analysis
+               (book_id, themes, tone, characters, summary, raw_json, model)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                book_id, json.dumps(detailed["themes"]), detailed["tone"],
+                json.dumps(["Paul Atreides"]), detailed["summary"],
+                json.dumps(detailed), "test-gemini",
+            ),
+        )
+        conn.commit()
+        conn.close()
+
+        response = self.client.get(f"/books/{book_id}")
+        self.assertEqual(response.status_code, 200)
+        analysis = response.get_json()["data"]["analysis"]
+        self.assertEqual(analysis["theme_analysis"][0]["theme"], "Power")
+        self.assertEqual(analysis["character_analysis"][0]["name"], "Paul Atreides")
+
+    def test_end_to_end_register_rate_recommend_and_render_pages(self):
+        user_id = self.register_user("e2e-reader", "secret").get_json()["user"]["id"]
+        source_id = self.add_book("Kaynak", "Yazar A").get_json()["book_id"]
+        candidate_id = self.add_book("Aday", "Yazar B").get_json()["book_id"]
+        conn = connect_db(self.db_path)
+        for book_id, title in ((source_id, "Kaynak"), (candidate_id, "Aday")):
+            full = {
+                "themes": ["Hope", "Friendship"],
+                "theme_analysis": [
+                    {"theme": "Hope", "description": f"{title} için umut temasının ayrıntılı açıklaması.", "evidence": "Karakterlerin zorluklara rağmen ilerlemesi."},
+                    {"theme": "Friendship", "description": f"{title} için dostluk temasının ayrıntılı açıklaması.", "evidence": "Karakterlerin birbirini desteklemesi."},
+                ],
+                "tone": "Umutlu ve sıcak",
+                "characters": [],
+                "summary": f"{title}, zorluklar karşısında birlikte hareket eden insanların hikâyesini anlatır. Karakterler dayanışma sayesinde yeni bir başlangıç kurar.",
+            }
+            conn.execute(
+                """INSERT INTO llm_analysis
+                   (book_id, themes, tone, characters, summary, raw_json, model)
+                   VALUES (?, ?, ?, ?, ?, ?, 'test-gemini')""",
+                (book_id, json.dumps(full["themes"]), full["tone"], "[]", full["summary"], json.dumps(full)),
+            )
+        conn.commit()
+        conn.close()
+
+        rated = self.client.post(
+            "/reading-history",
+            json={"user_id": user_id, "book_id": source_id, "rating": 5},
+        )
+        self.assertEqual(rated.status_code, 201)
+        self.assertEqual(self.client.get(f"/reading-history/{user_id}").get_json()["count"], 1)
+        recommendation = self.client.get(f"/recommendations/{user_id}").get_json()["data"][0]
+        self.assertEqual(recommendation["id"], candidate_id)
+        self.assertNotEqual(recommendation["id"], source_id)
+        self.assertTrue(recommendation["reason"])
+
+        frontend_app.config["TESTING"] = True
+        web = frontend_app.test_client()
+        self.assertIn(b'id="books"', web.get("/").data)
+        self.assertIn(b'id="detail"', web.get(f"/kitap/{candidate_id}").data)
+        self.assertIn(b'id="recs"', web.get("/oneriler").data)
 
 
 if __name__ == "__main__":

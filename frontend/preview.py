@@ -1,10 +1,12 @@
-# Bu dosya sadece FRONTEND'İ ÖNİZLEMEK içindir.
-# Backend ekibiniz kendi app.py'ını (gerçek route'lar, veritabanı, LLM API ile) yazacak.
-# Çalıştırmak için: pip install flask  →  python preview.py  →  tarayıcıda http://127.0.0.1:5001
+# Flask API'den ayrı çalışan yerel arayüz sunucusu.
+# Çalıştırmak için: python frontend/preview.py → http://127.0.0.1:5001
+
+import os
 
 from flask import Flask, render_template
 
 app = Flask(__name__)
+app.config["API_PORT"] = int(os.environ.get("BOOKREC_API_PORT", "5000"))
 
 
 @app.get("/")

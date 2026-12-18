@@ -191,6 +191,8 @@ class DatabaseImportTests(unittest.TestCase):
         conn.commit()
         initialize_database(conn)
         initialize_database(conn)
+        analysis_columns = {row[1] for row in conn.execute("PRAGMA table_info(llm_analysis)")}
+        self.assertIn("summary", analysis_columns)
         self.write_csv([book_row()])
         report = import_books(self.csv_path, self.db_path)
         self.assertEqual(report["inserted"], 1)
